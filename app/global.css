@@ -1,20 +1,15 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+/* Ganti blok .dark body Anda dengan kode yang direkomendasikan ini */
+.dark body {
+  --background-main: hsl(222, 47%, 11%); /* Warna dasar: Biru Malam Gelap */
+  --background-glow: hsl(212, 80%, 25%); /* Warna untuk efek glow */
 
-@layer base {
-  :root {
-    --background: 0 0% 100%;
-    /* ... tambahkan variabel warna lain jika perlu */
-  }
-  .dark {
-    --background: 240 10% 3.9%;
-    /* ... */
-  }
-}
+  background-color: var(--background-main);
 
-@layer base {
-  body {
-    @apply bg-background text-foreground;
-  }
+  /* Efek 'Aurora Borealis' yang sangat lembut di bagian atas */
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -20%,
+    hsla(212, 80%, 25%, 0.3), /* Warna glow dengan transparansi */
+    transparent
+  );
+  background-repeat: no-repeat;
 }

@@ -1,10 +1,10 @@
-// File: app/layout.tsx
-import type { Metadata } from 'next';
-import { Inter } from 'next/font/google'; // Import font
-import './globals.css';
-import { cn } from '@/lib/utils'; // Pastikan utilitas cn diimpor
+// File: app/layout.tsx (Versi Diperbaiki)
 
-// Konfigurasi font
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
+import { cn } from '@/lib/utils';
+
 const inter = Inter({ subsets: ['latin'], variable: '--font-sans' });
 
 export const metadata: Metadata = {
@@ -21,8 +21,9 @@ export default function RootLayout({
     <html lang="en" suppressHydrationWarning>
       <body
         className={cn(
-          'min-h-screen bg-background font-sans antialiased',
-          inter.variable // Terapkan variabel font
+          // KELAS 'bg-background' TELAH DIHAPUS DARI SINI
+          'min-h-screen font-sans antialiased',
+          inter.variable
         )}
       >
         {children}

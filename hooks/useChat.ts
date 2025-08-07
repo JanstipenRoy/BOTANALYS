@@ -1,100 +1,81 @@
-// File: hooks/useChat.ts (Versi Final dengan SSE dan localStorage Aman)
+// File: hooks/useChat.ts
 
-import { useState, useRef, useEffect } from 'react';
+import { useState } from 'react';
 import { Message } from '@/lib/types';
 
-export const useChat = () => {
-  // 1. Inisialisasi state dari localStorage dengan cara yang aman
-  const [messages, setMessages] = useState<Message[]>(() => {
-    // Fungsi ini hanya dijalankan sekali saat komponen pertama kali dimuat
-    try {
-      // Coba untuk tidak menjalankan ini di sisi server (SSR)
-      if (typeof window !== 'undefined') {
-        const savedMessages = localStorage.getItem('chat_history');
-        // Jika ada data yang tersimpan DAN data itu tidak kosong, parse.
-        if (savedMessages) {
-          return JSON.parse(savedMessages);
-        }
-      }
-    } catch (error) {
-      console.error("Gagal memuat riwayat chat dari localStorage:", error);
-      // Jika terjadi error (misal JSON rusak), hapus data yang rusak.
-      if (typeof window !== 'undefined') {
-        localStorage.removeItem('chat_history');
-      }
-    }
-    // Jika tidak ada data, terjadi error, atau berada di server, kembalikan array kosong.
-    return [];
-  });
+const POLLING_INTERVAL = 2000; // Cek setiap 2 detik
+const POLLING_TIMEOUT = 30000; // Berhenti mencoba setelah 30 detik
 
+export const useChat = () => {
+  const [messages, setMessages] = useState<Message[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const eventSourceRef = useRef<EventSource | null>(null);
 
-  // 2. Hook untuk menyimpan pesan ke localStorage setiap kali 'messages' berubah
-  useEffect(() => {
-    try {
-      // Pastikan kode ini hanya berjalan di browser
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('chat_history', JSON.stringify(messages));
+  const pollForAnswer = (requestId: string, aiMessageId: string) => {
+    const startTime = Date.now();
+
+    const intervalId = setInterval(async () => {
+      // Cek timeout
+      if (Date.now() - startTime > POLLING_TIMEOUT) {
+        clearInterval(intervalId);
+        setError('Waktu tunggu habis, AI tidak merespons.');
+        setIsLoading(false);
+        // Hapus pesan "..." dari AI
+        setMessages(prev => prev.filter(msg => msg.id !== aiMessageId));
+        return;
       }
-    } catch (error) {
-      console.error("Gagal menyimpan riwayat chat ke localStorage:", error);
-    }
-  }, [messages]); // Jalankan efek ini setiap kali 'messages' berubah
+
+      // Lakukan polling ke server
+      const response = await fetch(`/api/get_answer?id=${requestId}`);
+      const data = await response.json();
+
+      if (data.status === 'completed') {
+        clearInterval(intervalId);
+        
+        // Update pesan AI dengan jawaban yang sebenarnya
+        setMessages(prev => prev.map(msg => 
+          msg.id === aiMessageId ? { ...msg, text: data.data } : msg
+        ));
+        
+        setIsLoading(false);
+      }
+      // Jika status masih 'pending', tidak melakukan apa-apa, interval akan berjalan lagi
+    }, POLLING_INTERVAL);
+  };
 
   const sendMessage = async (text: string) => {
     if (!text.trim() || isLoading) return;
 
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-    }
-
     const userMessage: Message = { id: `user-${Date.now()}`, text, role: 'user' };
     const thinkingMessage: Message = { id: `ai-${Date.now()}`, text: '...', role: 'ai' };
     
-    setMessages((prev) => [...prev, userMessage, thinkingMessage]);
+    setMessages(prev => [...prev, userMessage, thinkingMessage]);
     setIsLoading(true);
     setError(null);
 
-    const eventSource = new EventSource(`/api/chat?prompt=${encodeURIComponent(text)}`);
-    eventSourceRef.current = eventSource;
+    try {
+      // 1. Kirim pertanyaan dan dapatkan requestId
+      const response = await fetch('/api/send_question', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text }),
+      });
 
-    eventSource.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        setMessages((prev) =>
-          prev.map((msg) =>
-            msg.id === thinkingMessage.id ? { ...msg, text: data.text } : msg
-          )
-        );
-      } catch (e) {
-         setError("Menerima data tidak valid dari server.");
-         console.error("Gagal mem-parse data SSE:", event.data);
-      }
-    };
+      if (!response.ok) throw new Error('Gagal mengirim pertanyaan.');
+      
+      const { requestId } = await response.json();
 
-    eventSource.addEventListener('end', () => {
-      console.log('Stream selesai.');
-      eventSource.close();
-      eventSourceRef.current = null;
-      setIsLoading(false);
-    });
+      // 2. Mulai polling untuk jawaban
+      pollForAnswer(requestId, thinkingMessage.id);
 
-    eventSource.onerror = (err) => {
-      console.error('EventSource error:', err);
-      setError('Gagal terhubung ke server untuk menerima jawaban.');
-      eventSource.close();
-      eventSourceRef.current = null;
+    } catch (e: any) {
+      setError(e.message);
       setIsLoading(false);
       setMessages(prev => prev.filter(msg => msg.id !== thinkingMessage.id));
-    };
+    }
   };
 
   const clearChat = () => {
-    if (eventSourceRef.current) {
-      eventSourceRef.current.close();
-    }
     setMessages([]);
     setError(null);
     setIsLoading(false);
